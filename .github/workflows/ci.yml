@@ -81,10 +81,11 @@ jobs:
           done
       - name: Set Supabase env
         run: |
-          # Local Supabase CLI prints anon key as JWT (eyJ...); extract first JWT from status
-          pnpm supabase status 2>&1 | tee status.txt || true
-          KEY=$(grep -oE 'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+' status.txt | head -1 || grep -oE 'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+' supabase-out.txt | head -1 || echo "")
-          if [ -z "$KEY" ]; then echo "::error::Could not extract anon key (run supabase status and check status.txt)"; exit 1; fi
+          # Anon key is a JWT (eyJ...); get from supabase status (CLI binary) or from supabase start output
+          supabase status 2>&1 | tee status.txt || true
+          KEY=$(grep -oE 'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+' status.txt 2>/dev/null | head -1)
+          if [ -z "$KEY" ]; then KEY=$(grep -oE 'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+' supabase-out.txt | head -1); fi
+          if [ -z "$KEY" ]; then echo "::error::Could not extract anon key from status.txt or supabase-out.txt"; exit 1; fi
           echo "VITE_SUPABASE_ANON_KEY=$KEY" >> $GITHUB_ENV
           echo "VITE_SUPABASE_URL=http://127.0.0.1:54321" >> $GITHUB_ENV
           echo "VITE_AI_FUNCTION_URL=http://127.0.0.1:54321/functions/v1/ai-generate-deck" >> $GITHUB_ENV
