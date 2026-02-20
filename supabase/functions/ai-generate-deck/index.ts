@@ -5,6 +5,16 @@ const RATE_LIMIT_WINDOW_MS = 1000;
 const RATE_LIMIT_MAX = parseInt(Deno.env.get("RATE_LIMIT_MAX") ?? "400", 10); // per 1s window; steady < this, spike exceeds
 const timestamps: number[] = [];
 
+function corsHeaders(origin: string | null): Record<string, string> {
+  const allow = origin ?? "*";
+  return {
+    "Access-Control-Allow-Origin": allow,
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, apikey",
+    "Access-Control-Max-Age": "86400",
+  };
+}
+
 function checkRateLimit(): { ok: boolean; retryAfter: number } {
   const now = Date.now();
   const cutoff = now - RATE_LIMIT_WINDOW_MS;
@@ -17,6 +27,12 @@ function checkRateLimit(): { ok: boolean; retryAfter: number } {
 }
 
 serve(async (req) => {
+  const origin = req.headers.get("Origin") ?? null;
+
+  if (req.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: corsHeaders(origin) });
+  }
+
   const limit = checkRateLimit();
   if (!limit.ok) {
     return new Response(
@@ -26,6 +42,7 @@ serve(async (req) => {
         headers: {
           "content-type": "application/json",
           "Retry-After": String(limit.retryAfter),
+          ...corsHeaders(origin),
         },
       }
     );
@@ -40,6 +57,6 @@ serve(async (req) => {
   ];
 
   return new Response(JSON.stringify({ title, slides }), {
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...corsHeaders(origin) },
   });
 });
