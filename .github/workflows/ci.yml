@@ -80,7 +80,7 @@ jobs:
       - name: Playwright E2E
         env:
           CI: true
-        run: pnpm test:e2e -- --project=${{ matrix.browser }}
+        run: pnpm test:e2e --project=${{ matrix.browser }}
       - name: Upload Playwright artifacts (traces, screenshots, videos)
         if: failure()
         uses: actions/upload-artifact@v4
