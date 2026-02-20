@@ -1,0 +1,26 @@
+# Artillery load test for AI Edge Function
+# Run: artillery run scripts/load/artillery-ai.yml
+# Env: VITE_SUPABASE_ANON_KEY, VITE_AI_FUNCTION_URL
+config:
+  target: "http://127.0.0.1:54321"
+  phases:
+    - duration: 60
+      arrivalRate: 20
+      name: "Sustained load"
+  ensure:
+    maxErrorRate: 0.02
+    p95: 1500
+
+scenarios:
+  - name: "AI generate deck"
+    flow:
+      - post:
+          url: "/functions/v1/ai-generate-deck"
+          headers:
+            Content-Type: "application/json"
+            Authorization: "Bearer {{ $environment.VITE_SUPABASE_ANON_KEY }}"
+          json:
+            prompt: "Artillery deck"
+          capture:
+            - json: "$.title"
+              as: "title"

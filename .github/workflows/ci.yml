@@ -1,0 +1,132 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  install-typecheck-lint:
+    name: Install, typecheck, lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Lint
+        run: pnpm lint
+
+  unit:
+    name: Unit tests + coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - name: Unit tests (Vitest + coverage)
+        run: pnpm test:unit
+      - name: Upload coverage reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-reports
+          path: coverage/
+
+  e2e:
+    name: E2E (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    needs: [install-typecheck-lint, unit]
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - name: Install Playwright browsers
+        run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
+      - name: Start Supabase
+        run: |
+          sudo apt-get update && sudo apt-get install -y docker.io
+          sudo service docker start
+          pnpm supabase:start 2>&1 | tee supabase-out.txt
+      - name: Set Supabase env
+        run: |
+          KEY=$(grep -oE 'sb_publishable_[A-Za-z0-9_-]+' supabase-out.txt | head -1 || echo "")
+          echo "VITE_SUPABASE_ANON_KEY=$KEY" >> $GITHUB_ENV
+          echo "VITE_SUPABASE_URL=http://127.0.0.1:54321" >> $GITHUB_ENV
+          echo "VITE_AI_FUNCTION_URL=http://127.0.0.1:54321/functions/v1/ai-generate-deck" >> $GITHUB_ENV
+      - name: Build app
+        run: pnpm build
+      - name: Playwright E2E
+        env:
+          CI: true
+        run: pnpm test:e2e -- --project=${{ matrix.browser }}
+      - name: Upload Playwright artifacts (traces, screenshots, videos)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-${{ matrix.browser }}-artifacts
+          path: |
+            test-results/
+            playwright-report/
+
+  summary:
+    name: Job summary
+    runs-on: ubuntu-latest
+    needs: [install-typecheck-lint, unit, e2e]
+    if: always()
+    steps:
+      - name: Download coverage
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-reports
+          path: coverage-download
+        continue-on-error: true
+      - name: Write summary
+        run: |
+          echo "## CI Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Pass / Fail" >> $GITHUB_STEP_SUMMARY
+          echo "| Job | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Install, typecheck, lint | ${{ needs.install-typecheck-lint.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Unit tests + coverage | ${{ needs.unit.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| E2E Chromium | ${{ needs.e2e.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| E2E Firefox | ${{ needs.e2e.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| E2E WebKit | ${{ needs.e2e.result }} |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Coverage" >> $GITHUB_STEP_SUMMARY
+          if [ -f coverage-download/coverage-summary.json ]; then
+            LINES=$(node -e "const j=require('./coverage-download/coverage-summary.json'); console.log(j.total?.lines?.pct ?? '—')")
+            BRANCHES=$(node -e "const j=require('./coverage-download/coverage-summary.json'); console.log(j.total?.branches?.pct ?? '—')")
+            echo "| Metric | Coverage |" >> $GITHUB_STEP_SUMMARY
+            echo "|--------|----------|" >> $GITHUB_STEP_SUMMARY
+            echo "| Lines | ${LINES}% |" >> $GITHUB_STEP_SUMMARY
+            echo "| Branches | ${BRANCHES}% |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "Coverage artifact: **coverage-reports** (see Actions run artifacts)." >> $GITHUB_STEP_SUMMARY
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Artifacts" >> $GITHUB_STEP_SUMMARY
+          echo "- **coverage-reports**: Unit test coverage (from unit job)" >> $GITHUB_STEP_SUMMARY
+          echo "- **playwright-*-artifacts**: Traces, screenshots, videos on E2E failure (per browser)" >> $GITHUB_STEP_SUMMARY
