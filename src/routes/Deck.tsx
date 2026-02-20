@@ -79,7 +79,7 @@ export default function DeckPage() {
       delete document.body.dataset.realtimeReady;
       supabase.removeChannel(channel);
     };
-  }, [deckId]);
+  }, [deckId, slidesQ]);
 
   const rawSlides = slidesQ.data ?? [];
   const slides = [...rawSlides].sort((a, b) => {
