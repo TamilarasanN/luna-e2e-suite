@@ -66,8 +66,8 @@ jobs:
         run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
       - name: Start Supabase
         run: |
-          sudo apt-get update && sudo apt-get install -y docker.io
-          sudo service docker start
+          # Use pre-installed Docker on ubuntu-latest (avoid apt install to prevent containerd conflict)
+          sudo systemctl start docker 2>/dev/null || true
           pnpm supabase:start 2>&1 | tee supabase-out.txt
       - name: Set Supabase env
         run: |
